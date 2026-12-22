@@ -109,9 +109,10 @@ def review_corpora(workbench,names,out):
         # binding supplies its original input directory, which the report omits.
         binding=loads(read(workbench.home/'corpora'/name/'binding.json',2_000_000))
         if (not isinstance(binding,dict) or
-                set(binding)!={'schema','code','manifest_sha256','source_root','profile_sha256'} or
+                set(binding)!={'schema','code','manifest_sha256','source_root','profile_sha256','parser'} or
                 type(binding['schema']) is not int or binding['schema']!=report['schema'] or
                 binding['code']!=workbench.store.binding() or
+                canonical(binding['parser'])!=canonical(corpus.parser_binding()) or
                 binding['manifest_sha256']!=report['corpus_manifest_sha256'] or
                 binding['profile_sha256']!=sha(canonical(report['profile'])) or
                 not isinstance(binding['source_root'],str) or not Path(binding['source_root']).is_absolute()):

@@ -20,6 +20,9 @@ SCHEMA=1
 # and publishes an explicitly incomplete report that can be split into runs.
 MAX_REPORT_SOURCE_BYTES=160_000_000
 
+def parser_binding():
+    return {'implementation':sys.implementation.name,'python_version':list(sys.version_info[:2])}
+
 def manifest(value):
     if not isinstance(value,dict) or type(value.get('schema')) is not int or value['schema']!=1 or not isinstance(value.get('files'),list):raise Blocked('CORPUS_MANIFEST')
     if not 1<=len(value['files'])<=500:raise Blocked('CORPUS_COUNT')
@@ -185,7 +188,7 @@ def run(workbench,source_root,manifest_file,out,profile=None,max_containers=20,a
     integer(max_containers,0,500)
     from .workspace import code_binding
     binding={'schema':SCHEMA,'code':code_binding(),'manifest_sha256':sha(canonical(m)),'source_root':str(source_root),'profile_sha256':sha(canonical(profile)),
-             'parser':{'implementation':sys.implementation.name,'python_version':list(sys.version_info[:2])}}
+             'parser':parser_binding()}
     job_sha256=sha(canonical(binding))
     if not out.exists():out.mkdir(parents=True,mode=0o700);write(out/'binding.json',canonical(binding),new=True)
     elif loads(read(out/'binding.json',2_000_000))!=binding:raise Blocked('CORPUS_BINDING_CHANGED_NEW_RUN_REQUIRED')
