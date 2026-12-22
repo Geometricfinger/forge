@@ -9,6 +9,12 @@ from forge_core import demo
 from tools.test_environment import prepare_test_environment
 ROOT=Path(__file__).resolve().parent
 
+def workbench_timeout(value):
+    try:seconds=int(value)
+    except ValueError:raise argparse.ArgumentTypeError('workbench timeout must be 60 to 1800 seconds')
+    if not 60<=seconds<=1800:raise argparse.ArgumentTypeError('workbench timeout must be 60 to 1800 seconds')
+    return seconds
+
 def command(cmd,cwd,log,timeout=360):
     env={k:v for k,v in os.environ.items() if k in ('PATH','LANG','HOME','TMPDIR')};env['PYTHONDONTWRITEBYTECODE']='1'
     with log.open('xb') as f:
@@ -22,15 +28,18 @@ def command(cmd,cwd,log,timeout=360):
 
 def main():
     prepare_test_environment()
-    a=argparse.ArgumentParser(description=__doc__);a.add_argument('--out',type=Path,required=True);args=a.parse_args();out=safe_path(args.out)
+    a=argparse.ArgumentParser(description=__doc__);a.add_argument('--out',type=Path,required=True)
+    a.add_argument('--workbench-timeout',type=workbench_timeout,default=300,metavar='SECONDS',
+                   help='workbench suite watchdog, 60 to 1800 seconds (default: 300); recorded in the report')
+    args=a.parse_args();out=safe_path(args.out)
     if out.exists() or out.is_relative_to(ROOT):raise Blocked('NEW_EXTERNAL_OUTPUT_REQUIRED')
-    out.mkdir(parents=True);report={'started_utc':datetime.now(timezone.utc).isoformat(),'status':'RUNNING','model_calls':0,'live_network_requests':0,'release_approved':False,'independent_evaluation':False};before=code_binding()
+    out.mkdir(parents=True);report={'started_utc':datetime.now(timezone.utc).isoformat(),'status':'RUNNING','workbench_timeout_seconds':args.workbench_timeout,'model_calls':0,'live_network_requests':0,'release_approved':False,'independent_evaluation':False};before=code_binding()
     try:
-        # The integration suite starts many subprocesses. Allow runner variation
-        # while retaining a bounded watchdog and process-group termination.
-        command([sys.executable,str(ROOT/'run_tests.py'),'--out',str(out/'workbench-tests')],ROOT,out/'workbench-tests.log',300)
+        # The integration suite starts many subprocesses. Record the operator's
+        # bounded runner budget while retaining process-group termination.
+        command([sys.executable,str(ROOT/'run_tests.py'),'--out',str(out/'workbench-tests')],ROOT,out/'workbench-tests.log',args.workbench_timeout)
         t=loads(read(out/'workbench-tests/tests.json'))
-        if t['tests_run']!=1717 or any(t[k] for k in ('failures','errors','skips')):raise Blocked('WORKBENCH_TESTS_FAILED')
+        if t['tests_run']!=1721 or any(t[k] for k in ('failures','errors','skips')):raise Blocked('WORKBENCH_TESTS_FAILED')
         report['workbench_tests']=t
         w=initialize(out/'home')
         from forge_core import corpus,corpus_demo

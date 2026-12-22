@@ -664,7 +664,7 @@ If `reason` is a Python exception name instead of a code:
 | <a id="protected_input_changed"></a>`PROTECTED_INPUT_CHANGED` | A pinned input changed after it was recorded (hash/identity no longer matches). Start a new run/home, or restore the original file. | loop/safeio.py |
 | <a id="python_source_required"></a>`PYTHON_SOURCE_REQUIRED` | A required input or precondition is missing. | loop/forge_cycle.py |
 | <a id="qualification_command_failed"></a>`QUALIFICATION_COMMAND_FAILED` | Input or stored state failed a validation check (see the raising module). | verify.py |
-| <a id="qualification_timeout"></a>`QUALIFICATION_TIMEOUT` | Input or stored state failed a validation check (see the raising module). | verify.py |
+| <a id="qualification_timeout"></a>`QUALIFICATION_TIMEOUT` | Input or stored state failed a validation check (see the raising module). | tests/test_qualification_runner.py, verify.py |
 | <a id="query"></a>`QUERY` | Invalid query text or terms. | runner/research_runner/core.py |
 | <a id="query_intent"></a>`QUERY_INTENT` | Invalid query text or terms. | runner/research_runner/core.py |
 | <a id="question_count"></a>`QUESTION_COUNT` | Wrong number of items for this field. | runner/research_runner/core.py |

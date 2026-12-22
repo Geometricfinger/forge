@@ -269,6 +269,17 @@ validate the research runner. It does not run them on your behalf.
 `run_tests.py` and `verify.py` also normalize their own temporary fixture root;
 explicit workspace and output paths must still meet the product's path checks.
 
+The workbench suite has a 300-second watchdog by default. On a slower runner,
+pass `--workbench-timeout 900` to `verify.py` to declare a longer suite budget
+(60–1800 seconds). The verification report records the selected budget. Every
+test must still finish with no failures, errors or skips, and an expired budget
+terminates the suite's process group. Other qualification and product limits
+keep their existing values.
+
+`workbench-tests/tests.txt` is written as tests finish, including the active test
+name, so it remains useful after a timeout. A completed suite also writes
+`tests.json`; a partial text log is not a passing result.
+
 ### Continuous verification
 
 Every push to `main` and every pull request runs the same checks in GitHub Actions ([`.github/workflows/qualification.yml`](.github/workflows/qualification.yml)) on Python 3.11 and 3.13: the pre-publish check over the full git history, the full qualification (`verify.py`), the research-runner tests and both demos. Each run publishes its evidence (the `verify.py` output, test logs, demo output, `provenance.json` and `SHA256SUMS.txt`) as a workflow artifact named `forge-verification-<commit-sha>-py<version>`, bound to the exact commit it checked. Branch protection on `main` requires these checks to pass. CI evidence comes from the project's own pipeline, so it shows the checks ran on that commit; it is not an independent evaluation.

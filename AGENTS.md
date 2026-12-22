@@ -314,6 +314,12 @@ python3 runner/run_tests.py                            # Research runner suite
 python3 verify.py --out "$WORK/qualification"            # Full qualification (a minute or more)
 ```
 
+For slower runners, `verify.py --workbench-timeout 900 --out <new folder>`
+declares a bounded workbench-suite budget. The default is 300 seconds; accepted
+values are 60–1800 seconds and the report records the selected value. Inspect
+the live `workbench-tests/tests.txt` when diagnosing a timeout. A partial log
+does not replace a completed `tests.json` or successful qualification report.
+
 ## Troubleshooting
 
 | Error or symptom | Cause and fix |
