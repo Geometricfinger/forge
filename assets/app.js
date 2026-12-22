@@ -64,10 +64,34 @@ function folderScanMessage(op){
   return help[op.reason]||'Scan stopped: '+op.reason+'. Check the folder and retry.';
  }
  const c=op.coverage||{},s=op.summary||{};
- const counts=`${c.inspected_containers||0} of ${c.selected_containers||0} files inspected; ${s.definitions||0} definitions indexed.`;
+ const definitions=s.definitions||0;
+ const counts=`${c.inspected_containers||0} of ${c.selected_containers||0} files inspected; ${definitions} ${definitions===1?'definition':'definitions'} indexed.`;
  if(op.result==='COMPLETED_FOR_SELECTED_CONTAINERS')return 'Scan complete. '+counts+' Search the selected run below.';
  if(op.result==='COMPLETED_WITH_GAPS')return 'Scan finished with gaps. '+counts+' Review the coverage details; some source could not be analyzed.';
  return 'Scan incomplete. '+counts+' Review the coverage details. Use the same folder and run name to resume unchanged input.';
+}
+
+function renderFolderCoverage(op){
+ const root=$('folder-scan-details');root.replaceChildren();
+ if(!op.coverage)return;
+ const coverage=op.coverage;
+ const groups=[['Files not read',coverage.unread||[]],['Blocked files',coverage.blocked||[]],['Parsing or analysis gaps',op.gaps||[]]];
+ if(coverage.definitions&&coverage.definitions.discovery_complete===false){
+  root.append(el('p','Some definitions could not be discovered. The indexed count does not cover all source.'));
+ }
+ for(const [title,rows] of groups){
+  if(!rows.length)continue;
+  root.append(el('h3',title));const list=el('ul');
+  for(const row of rows.slice(0,50)){
+   const name=row.path||row.file_id||'Source item';
+   const line=row.syntax_line||row.start_line;
+   list.append(el('li',name+(line?' · line '+line:'')+' — '+(row.reason||row.status||'Review required')));
+  }
+  root.append(list);
+  if(rows.length>50)root.append(el('p',`${rows.length-50} more entries are retained in the full report.`));
+ }
+ if(op.gap_count>(op.gaps||[]).length)root.append(el('p',`${op.gap_count-op.gaps.length} more gaps are retained in the full report.`));
+ if(groups.every(([,rows])=>!rows.length))root.append(el('p','All selected files were inspected without reported gaps.'));
 }
 
 function renderFolderScan(op){
@@ -79,7 +103,7 @@ function renderFolderScan(op){
  lastCorpusOperation=identity;
  $('folder-scan-status').textContent=folderScanMessage(op);
  $('folder-scan-coverage').hidden=!op.coverage;
- $('folder-scan-details').textContent=op.coverage?JSON.stringify({result:op.result,coverage:op.coverage,summary:op.summary,gaps:op.gaps,gap_count:op.gap_count,gaps_shown:(op.gaps||[]).length},null,2):'';
+ renderFolderCoverage(op);
  if(op.status==='FINISHED')refreshCorpora(op.corpus);
 }
 
