@@ -44,7 +44,9 @@ class CallBindingContextTests(unittest.TestCase):
         outer = next(t for t in symtable.symtable(code, 'module.py', 'exec').get_children()
                      if t.get_name() == 'outer')
         self.assertTrue(outer.lookup('helper').is_parameter())
-        self.assertTrue(outer.get_children()[0].lookup('helper').is_free())
+        use = next(t for t in outer.get_children()
+                   if isinstance(t, symtable.Function) and t.get_name() == 'use')
+        self.assertTrue(use.lookup('helper').is_free())
         for context, _ in self.contexts(code, 'outer.use'):
             self.assert_targets(context, 'helper', [])
 

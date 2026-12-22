@@ -2,6 +2,7 @@
 import ast
 from types import SimpleNamespace
 import symtable
+import sys
 import unittest
 
 from forge_core import corpus, structure
@@ -25,8 +26,6 @@ class DeclarationBindingEffectTests(unittest.TestCase):
             '    @(token := value)\n    def inner(): return 1\n',
             '    class Inner((token := value)): pass\n',
             '    class Inner(metaclass=(token := value)): pass\n',
-            '    def inner(arg: (token := value)): return arg\n',
-            '    def inner() -> (token := value): return 1\n',
         )
         for declaration in declarations:
             with self.subTest(declaration=declaration):
@@ -40,6 +39,79 @@ class DeclarationBindingEffectTests(unittest.TestCase):
                 self.assertEqual(reference['candidates'][0]['scope'], 'outer')
                 self.assertFalse(reference['candidates'][0]['binding_effect_proven'])
                 self.assertIn('token', meta['shadowed_roots'])
+
+    def test_annotation_binding_effects_follow_parser_version(self):
+        for declaration in ('    def inner(arg: (token := value)): return arg\n',
+                            '    def inner() -> (token := value): return 1\n'):
+            with self.subTest(declaration=declaration):
+                code = 'token = 99\ndef outer(value):\n' + declaration + '    return token\n'
+                if sys.version_info >= (3, 14):
+                    # AST parsing accepts this syntax; the compiler rejects it
+                    # inside the new annotation scope. Do not infer a write.
+                    with self.assertRaisesRegex(SyntaxError, 'named expression'):
+                        symtable.symtable(code, 'fixture.py', 'exec')
+                    expected_scope = '<module>'
+                else:
+                    table = next(t for t in symtable.symtable(code, 'fixture.py', 'exec').get_children()
+                                 if isinstance(t, symtable.Function) and t.get_name() == 'outer')
+                    self.assertTrue(table.lookup('token').is_local())
+                    self.assertTrue(table.lookup('token').is_assigned())
+                    expected_scope = 'outer'
+                _, meta = described(code)
+                reference = last_read(meta['binding_context'], 'token')
+                self.assertEqual(reference['candidates'][0]['scope'], expected_scope)
+                self.assertEqual('token' in meta['shadowed_roots'], expected_scope == 'outer')
+
+    def test_annotation_reads_stay_in_declaration_context_when_deferred(self):
+        code = ('from helpers import Item\ndef outer():\n'
+                '    def inner(arg: Item) -> Item: return arg\n    return inner\n')
+        module, outer = described(code)
+        _, inner = described(code, 'outer.inner')
+        eager = sys.version_info < (3, 14)
+        self.assertEqual(module['annotation_semantics'], 'eager' if eager else 'deferred')
+        self.assertEqual(any(r['name'] == 'Item' for r in outer['binding_context']['references']), eager)
+        declaration = inner['declaration_context']
+        self.assertEqual([r['kind'] for r in declaration['expressions']],
+                         ['parameter_annotation', 'return_annotation'])
+        for expression in declaration['expressions']:
+            self.assertEqual(expression['references'][0]['candidates'][0]['module'], 'helpers')
+            self.assertFalse(expression['references'][0]['candidates'][0]['binding_effect_proven'])
+        self.assertEqual('DEFERRED_ANNOTATION_EXPRESSION_NOT_EVALUATED' in
+                         declaration['scope_omissions'], not eager)
+
+    def test_annotated_default_still_binds_enclosing_scope(self):
+        code = ('token = 99\ndef outer(value):\n'
+                '    def inner(arg: token = (token := value)) -> token: return arg\n'
+                '    return token\n')
+        table = next(t for t in symtable.symtable(code, 'fixture.py', 'exec').get_children()
+                     if isinstance(t, symtable.Function) and t.get_name() == 'outer')
+        self.assertTrue(table.lookup('token').is_local())
+        self.assertTrue(table.lookup('token').is_assigned())
+        _, meta = described(code)
+        self.assertEqual(last_read(meta['binding_context'], 'token')['candidates'][0]['scope'], 'outer')
+        self.assertIn('token', meta['shadowed_roots'])
+
+    def test_partitioned_annotations_keep_the_same_scope_contract(self):
+        for future in ('', 'from __future__ import annotations\n'):
+            code = (future + 'from helpers import Item\ndef outer():\n'
+                    '    def inner(arg: Item) -> Item: return arg\n    return inner\n')
+            with self.subTest(future=bool(future)):
+                segments = []
+                for padding in ('', '#' + '.' * 250_001 + '\n'):
+                    report = report_from([('fixture.py', code + padding)])
+                    segment = report['sources'][0]['segments'][0]
+                    if padding:
+                        self.assertTrue(segment['structural_partition']['module_context_complete'])
+                    segments.append(segment)
+                expected = 'stringized' if future else 'deferred' if sys.version_info >= (3, 14) else 'eager'
+                for segment in segments:
+                    self.assertEqual(segment['module_structure']['annotation_semantics'], expected)
+                    inner = next(d for d in segment['definitions'] if d['name'] == 'outer.inner')
+                    omission = ('POSTPONED' if future else 'DEFERRED') + '_ANNOTATION_EXPRESSION_NOT_EVALUATED'
+                    self.assertEqual(omission in inner['structure']['declaration_context']['scope_omissions'],
+                                     expected != 'eager')
+                self.assertEqual([d['structure'] for d in segments[0]['definitions']],
+                                 [d['structure'] for d in segments[1]['definitions']])
 
     def test_nested_body_assignment_is_not_an_enclosing_binding(self):
         code = ('token = 99\ndef outer(value):\n'

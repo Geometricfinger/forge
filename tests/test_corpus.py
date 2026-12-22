@@ -34,6 +34,15 @@ class CorpusTests(unittest.TestCase):
         r=self.runit(max_containers=1);self.assertEqual(r['status'],'INCOMPLETE');n=self.a.calls;r=self.runit(max_containers=1);self.assertEqual(r['cache'],{'reused_containers':1,'new_containers':1});self.assertEqual(self.a.calls-n,1)
     def test_cache_no_new_scan(self):
         self.runit();n=self.a.calls;r=self.runit(max_containers=0);self.assertEqual(self.a.calls,n);self.assertEqual(r['cache']['reused_containers'],2)
+    def test_parser_version_change_requires_new_run(self):
+        self.runit();n=self.a.calls
+        binding=json.loads((self.out/'binding.json').read_bytes())
+        self.assertEqual(binding['parser']['python_version'],list(corpus.sys.version_info[:2]))
+        other=(3,13) if corpus.sys.version_info[:2]!=(3,13) else (3,14)
+        with patch.object(corpus.sys,'version_info',other):
+            with self.assertRaisesRegex(Blocked,'CORPUS_BINDING_CHANGED_NEW_RUN_REQUIRED'):
+                self.runit()
+        self.assertEqual(self.a.calls,n)
     def test_changed_source_blocks_cached(self):
         self.runit();(self.src/'a.py').write_bytes(b'#change\n'+CODE);r=self.runit();self.assertEqual(r['status'],'INCOMPLETE');self.assertEqual(r['coverage']['blocked'][0]['reason'],'SOURCE_VERSION_MISMATCH');self.assertEqual(r['summary']['segments'],1)
     def test_corrupt_checkpoint_blocks(self):

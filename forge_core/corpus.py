@@ -184,7 +184,8 @@ def run(workbench,source_root,manifest_file,out,profile=None,max_containers=20,a
     m=manifest(loads(read(manifest_file,2_000_000)));profile=validate_profile(profile or loads(read(ROOT/'templates/corpus_profile.json')))
     integer(max_containers,0,500)
     from .workspace import code_binding
-    binding={'schema':SCHEMA,'code':code_binding(),'manifest_sha256':sha(canonical(m)),'source_root':str(source_root),'profile_sha256':sha(canonical(profile))}
+    binding={'schema':SCHEMA,'code':code_binding(),'manifest_sha256':sha(canonical(m)),'source_root':str(source_root),'profile_sha256':sha(canonical(profile)),
+             'parser':{'implementation':sys.implementation.name,'python_version':list(sys.version_info[:2])}}
     job_sha256=sha(canonical(binding))
     if not out.exists():out.mkdir(parents=True,mode=0o700);write(out/'binding.json',canonical(binding),new=True)
     elif loads(read(out/'binding.json',2_000_000))!=binding:raise Blocked('CORPUS_BINDING_CHANGED_NEW_RUN_REQUIRED')
