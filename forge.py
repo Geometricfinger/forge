@@ -399,16 +399,11 @@ def main():
         import re
         if not re.fullmatch('[A-Za-z0-9_-]{1,80}',a.run_id):raise Blocked('CORPUS_RUN_ID')
         profile=loads(read(a.profile,200_000)) if a.profile else None
-        manifest=a.manifest
-        if manifest is None:
-            # Plain folder: write the generated manifest inside the Forge home
-            # (never into the source folder) so the run stays reproducible.
-            mdir=w.home/'manifests';mdir.mkdir(mode=0o700,exist_ok=True)
-            manifest=mdir/(a.run_id+'.json')
-            data=canonical(local_manifest(a.source_root))
-            if manifest.exists() and read(manifest,2_000_000)!=data:raise Blocked('CORPUS_BINDING_CHANGED_NEW_RUN_REQUIRED')
-            if not manifest.exists():write(manifest,data,new=True)
-        obj=corpus.run(w,a.source_root,manifest,w.home/'corpora'/a.run_id,profile=profile,max_containers=a.max_containers)
+        if a.manifest is None:
+            from forge_core import folder_scan
+            obj=folder_scan.run(w,a.source_root,a.run_id,profile=profile,max_containers=a.max_containers)
+        else:
+            obj=corpus.run(w,a.source_root,a.manifest,w.home/'corpora'/a.run_id,profile=profile,max_containers=a.max_containers)
         value={k:obj[k] for k in ['status','summary','coverage','cache','upstream_code_executed']};value['run_id']=a.run_id
     elif a.command=='corpus-list':
         from forge_core.corpus import list_runs

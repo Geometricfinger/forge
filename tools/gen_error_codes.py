@@ -39,6 +39,8 @@ KNOWN={
  'QUEST_ASSESS_RECIPE_BINDING':'The supplied recipe bytes or duplicated purpose, plan and need declarations differ from the build receipt.',
  'QUEST_ASSESS_ARTIFACT':'A declared input or recorded observation artifact is missing, exceeds its budget, or differs from its declared path, byte count or digest.',
  'QUEST_ASSESS_SEPARATE_OUTPUT':'Choose a new assessment directory outside the input artifact root and separate from every input file.',
+ 'CORPUS_SCAN_REQUEST':'Send only source_root and run_id to the local console folder-scan endpoint.',
+ 'CORPUS_SCAN_SOURCE_PATH':'Enter an absolute folder path on the computer running Forge.',
  'QUEST_ASSESS_PRODUCT_BINDING':'Supply the exact product archive recorded by the original build receipt.',
  'QUEST_ASSESS_CHECKER_BINDING':'Supply the original checker when the build bound one; its exact bytes must match. Do not add an unbound checker.',
  'QUEST_ASSESS_RESULTS':'Use distinct known case IDs with OBSERVED, NOT_RUN or ERROR states and the appropriate artifact reference. Claimed pass flags are not accepted.',

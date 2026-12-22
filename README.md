@@ -78,6 +78,17 @@ python3 forge.py --help
 
 On macOS you can also double-click `Start_FORGE.command` (or run `./Start_FORGE.sh` on Linux) to open the local web UI.
 
+In the console, **Scan your code folder** accepts a full folder path on the
+computer running Forge. Choose a run name and select **Scan / resume folder**.
+The scan runs in the background; its results become the selected saved run for
+search. Coverage details show incomplete files and up to 50 parsing gaps, with
+the total gap count. The complete report remains in the workspace.
+
+Use the same folder and run name to resume unchanged input, or a new name after
+editing files. The console uses the same offline parser, pinned manifest and
+500-file bound as the CLI. It never uploads or executes the selected source.
+Custom profiles and explicit manifests remain available through the CLI.
+
 ## Quick start
 
 ```sh

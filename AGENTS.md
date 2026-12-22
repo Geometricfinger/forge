@@ -81,6 +81,12 @@ python3 forge.py --help
 6. **Report findings as leads, not proven vulnerabilities.** Always give file, line and function, say that the result is static and unverified at runtime, and mention any gaps or unanalysed files.
 7. **Do not start `forge.py serve` unattended.** It runs until stopped and prints a local URL containing an access token; treat that URL as a secret.
 
+The authenticated console can start an operator-selected folder scan through
+**Scan your code folder**. It uses the same plain-folder manifest and corpus
+pipeline as the CLI, accepts absolute paths on the server's computer, and keeps
+one background operation active at a time. Completion selects the saved corpus
+for search; gaps and incomplete scans remain visible. See README for resuming.
+
 ## Analyse a user's codebase (verified recipe)
 
 Run these blocks in order in one shell session. They work from any current directory.

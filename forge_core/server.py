@@ -17,10 +17,14 @@ class Console(ThreadingHTTPServer):
         self.app.guard()
         from .reuse import Casebook
         return Casebook(self.app.store)
-    def start_operation(self,kind,mid=None):
+    def start_operation(self,kind,mid=None,*,source_root=None,run_id=None):
         with self.op_lock:
             if self.worker and self.worker.is_alive():raise Blocked('OPERATION_RUNNING')
+            if kind=='folder':
+                from .folder_scan import validate
+                source_root=validate(self.app,source_root,run_id)
             self.operation={'status':'RUNNING','kind':kind,'started':time.time()}
+            if kind=='folder':self.operation['corpus']=run_id
             def job():
                 try:
                     if kind=='demo':value=demo.run(self.app);summary={'mission':value['id'],'result':value['status']}
@@ -35,6 +39,13 @@ class Console(ThreadingHTTPServer):
                     elif kind=='mixed':
                         from .corpus_demo import run as run_corpus_demo
                         value=run_corpus_demo(self.app);summary={'result':value['status'],'corpus':value['run_id']}
+                    elif kind=='folder':
+                        from .folder_scan import run as run_folder
+                        value=run_folder(self.app,source_root,run_id,max_containers=500)
+                        summary={'result':value['status'],'corpus':run_id,
+                                 'summary':value['summary'],'coverage':value['coverage'],
+                                 'gaps':value['gaps'][:50],'gap_count':len(value['gaps']),
+                                 'cache':value['cache'],'upstream_code_executed':value['upstream_code_executed']}
                     elif kind=='reuse':
                         from .reuse_trial import run as reuse_run
                         value=reuse_run(self.app);summary={'result':value['status'],'case_id':value['case_id'],'mission':value['mission'],'verdicts':value['verdicts']}
@@ -51,7 +62,9 @@ class Console(ThreadingHTTPServer):
                         summary={'result':rec['status'],'path':str(out),'model_calls':0}
                     else:raise Blocked('OPERATION_KIND')
                     self.operation={'status':'FINISHED','kind':kind,**summary}
-                except Exception as e:self.operation={'status':'BLOCKED','kind':kind,'reason':str(e) if isinstance(e,Blocked) else type(e).__name__}
+                except Exception as e:
+                    self.operation={'status':'BLOCKED','kind':kind,'reason':str(e) if isinstance(e,Blocked) else type(e).__name__}
+                    if kind=='folder':self.operation['corpus']=run_id
                 write(self.app.home/'last_operation.json',canonical(self.operation))
             self.worker=threading.Thread(target=job,name='forge-bounded-operation',daemon=True);self.worker.start()
     def stop_child(self):
@@ -190,6 +203,13 @@ class Handler(BaseHTTPRequestHandler):
             elif path=='/api/corpus-demo':
                 if obj:raise Blocked('NO_DEMO_ARGUMENTS')
                 self.server.start_operation('mixed');value={'started':True}
+            elif path=='/api/corpus-run':
+                if set(obj)!={'source_root','run_id'}:raise Blocked('CORPUS_SCAN_REQUEST')
+                source=obj['source_root']
+                if not isinstance(source,str) or not source or len(source)>4096 or not Path(source).is_absolute():
+                    raise Blocked('CORPUS_SCAN_SOURCE_PATH')
+                self.server.start_operation('folder',source_root=source,run_id=obj['run_id'])
+                value={'started':True,'run_id':obj['run_id']}
             elif path=='/api/reuse-demo':
                 if obj:raise Blocked('NO_DEMO_ARGUMENTS')
                 self.server.start_operation('reuse');value={'started':True}

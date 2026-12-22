@@ -6,3 +6,5 @@ textarea{display:block;width:100%;box-sizing:border-box;padding:12px;margin:8px 
 #corpus-results article{border:1px solid var(--line,#415266);padding:1rem;margin:1rem 0;overflow-wrap:anywhere}#corpus-summary{white-space:pre-wrap;overflow-wrap:anywhere}
 
 .check{display:flex;gap:.65rem;align-items:flex-start}.check input{width:auto;flex:0 0 auto}#corpus-results pre{white-space:pre-wrap;overflow-wrap:anywhere}#corpus-results details{margin:.7rem 0}#corpus-results summary{cursor:pointer;font-weight:600}
+
+#folder-scan-details{overflow-wrap:anywhere}#folder-scan-details li{margin:.5rem 0;font:13px/1.6 ui-monospace,monospace}#folder-scan-coverage summary{cursor:pointer}
