@@ -1,6 +1,6 @@
 'use strict';
 let token=location.hash.slice(1)||sessionStorage.getItem('forge-token')||'';history.replaceState(null,'',location.pathname);if(token)sessionStorage.setItem('forge-token',token);
-let current=null,selected=null,busy=false,stopped=false;
+let current=null,selected=null,busy=false,stopped=false,lastCorpusOperation='';
 const $=id=>document.getElementById(id);const el=(t,text,cls)=>{const n=document.createElement(t);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 function stateLabel(s){return ({OBSERVED:'API observed',UNKNOWN:'Evidence missing',REVIEWED_SUPPORT:'Operator support',TEST_PASSED:'Test passed',TEST_FAILED:'Test failed',CONTRADICTED:'Contradicted',READY_FOR_INTEGRATION_REVIEW:'Ready for integration review',NEEDS_EVIDENCE:'Needs evidence',STALE_SOURCE_REVIEW_REQUIRED:'Source changed — recheck',CURRENT_REVIEW:'Current review'})[s]||s;}
 function fieldLabel(t,id){const l=el('label',t);l.htmlFor=id;return l;}
@@ -8,7 +8,7 @@ function notice(s){$('notice').textContent=s;}
 async function api(path,obj){const r=await fetch(path,{method:obj===undefined?'GET':'POST',headers:{'Authorization':'Bearer '+token,...(obj===undefined?{}:{'Content-Type':'application/json'})},body:obj===undefined?undefined:JSON.stringify(obj)});const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d;}
 function button(text,fn,cls){const b=el('button',text,cls);b.onclick=()=>fn().catch(e=>notice(e.message));return b;}
 function showDetail(m){selected=m.id;const d=$('detail');d.hidden=false;d.replaceChildren(el('h2',m.title),el('p',m.status,'state'),el('p',m.scope,'muted'));for(const c of m.candidates){const a=el('article',undefined,'finding');a.append(el('h3',c.repository+' / '+c.path),el('p','Commit '+c.commit,'code'),el('p',c.rights_status,'muted'));for(const f of c.findings)a.append(el('b',f.resolved_api),el('p',(f.qualified_name||'<module>')+' · '+f.capability));if(!c.findings.length)a.append(el('p','No configured API match. This does not establish absence of useful code.'));d.append(a);}for(const g of m.gaps)d.append(el('p',g,'muted'));for(const t of m.tasks.filter(t=>t.error))d.append(el('p',t.kind+': '+t.error,'code'));if(!m.candidates.length)d.append(el('p','No source observations yet. Check the task state and provider access.'));}
-function render(d){current=d;busy=d.operation.status==='RUNNING';$('operation').textContent=JSON.stringify(d.operation,null,2);$('connection').textContent='Local · connected';$('demo').disabled=busy;$('cycle').disabled=busy;$('reuse-demo').disabled=busy;const board=$('missions');board.replaceChildren();if(!d.missions.length)board.append(el('p','No missions yet. Create one, or run the safe demonstration.','muted'));for(const m of d.missions){const row=el('article',undefined,'mission'),text=el('div'),actions=el('div');text.append(el('h3',m.title),el('p',m.status,'state'),el('p',`${m.requests_used}/${m.request_budget} request attempts · ${m.counts.DONE} steps complete · ${m.candidates.length} source observations`,'muted'));const run=button('Run / resume',async()=>{await api('/api/run',{mission:m.id});notice('Bounded GitHub run started. Results will appear here.');await poll();},'secondary');run.disabled=busy||m.status==='CANCELLED';actions.append(button('Compare for reuse',async()=>createReuse(m),'secondary'),run,button('Inspect',async()=>showDetail(m),'quiet'),button('Export',async()=>{const r=await api('/api/export',{mission:m.id});notice('Report saved locally: '+r.path);},'quiet'),button('Cancel',async()=>{await api('/api/cancel',{mission:m.id});await poll();},'quiet'));row.append(text,actions);board.append(row);}if(selected){const m=d.missions.find(x=>x.id===selected);if(m)showDetail(m);}renderReuseList(d.reuse_cases||[]);}
+function render(d){current=d;busy=d.operation.status==='RUNNING';$('operation').textContent=JSON.stringify(d.operation,null,2);$('connection').textContent='Local · connected';$('demo').disabled=busy;$('cycle').disabled=busy;$('reuse-demo').disabled=busy;const board=$('missions');board.replaceChildren();if(!d.missions.length)board.append(el('p','No missions yet. Create one, or run the safe demonstration.','muted'));for(const m of d.missions){const row=el('article',undefined,'mission'),text=el('div'),actions=el('div');text.append(el('h3',m.title),el('p',m.status,'state'),el('p',`${m.requests_used}/${m.request_budget} request attempts · ${m.counts.DONE} steps complete · ${m.candidates.length} source observations`,'muted'));const run=button('Run / resume',async()=>{await api('/api/run',{mission:m.id});notice('Bounded GitHub run started. Results will appear here.');await poll();},'secondary');run.disabled=busy||m.status==='CANCELLED';actions.append(button('Compare for reuse',async()=>createReuse(m),'secondary'),run,button('Inspect',async()=>showDetail(m),'quiet'),button('Export',async()=>{const r=await api('/api/export',{mission:m.id});notice('Report saved locally: '+r.path);},'quiet'),button('Cancel',async()=>{await api('/api/cancel',{mission:m.id});await poll();},'quiet'));row.append(text,actions);board.append(row);}if(selected){const m=d.missions.find(x=>x.id===selected);if(m)showDetail(m);}renderReuseList(d.reuse_cases||[]);renderFolderScan(d.operation);}
 async function poll(){if(stopped)return;try{render(await api('/api/state'));}catch(e){$('connection').textContent='Disconnected';notice(e.message);}}
 $('mission-form').onsubmit=async e=>{e.preventDefault();try{await api('/api/missions',{template:$('template').value,public_brief:$('brief').value,query:$('query').value});notice('Mission created. Run it when ready to make public GitHub requests.');await poll();}catch(e){notice(e.message);}};
 $('demo').onclick=async()=>{try{await api('/api/demo',{});notice('Running synthetic discovery with the real Hound scanner.');await poll();}catch(e){notice(e.message);}};
@@ -47,7 +47,55 @@ async function showReuse(id){const d=await api('/api/reuse?case='+encodeURICompo
 $('reuse-demo').onclick=async()=>{try{await api('/api/reuse-demo',{});notice('Running source inspection and fixed first-party behavior tests.');await poll();}catch(e){notice(e.message);}};
 poll();setInterval(poll,2000);
 
-async function refreshCorpora(){try{const d=await api('/api/corpora'),select=$('corpus-run'),previous=select.value;select.replaceChildren();for(const r of d.corpora){const o=el('option',r.id+' — '+r.status);o.value=r.id;select.append(o);}if([...select.options].some(o=>o.value===previous))select.value=previous;$('corpus-summary').textContent=d.corpora.length?'Choose a run. Results are static observations; old source claims are not executed test evidence.':'No mixed-code corpus yet. Run the fixed demonstration or import an approved Drive or pinned GitHub snapshot through the local CLI.';}catch(e){notice(e.message);}}
+async function refreshCorpora(preferred){try{const d=await api('/api/corpora'),select=$('corpus-run'),previous=typeof preferred==='string'?preferred:select.value;select.replaceChildren();for(const r of d.corpora){const o=el('option',r.id+' — '+r.status);o.value=r.id;select.append(o);}if([...select.options].some(o=>o.value===previous))select.value=previous;$('corpus-summary').textContent=d.corpora.length?'Choose a run to search its source observations.':'No saved scans yet. Scan a folder above or run the mixed-file demonstration.';}catch(e){notice(e.message);}}
+
+function folderScanMessage(op){
+ if(op.status==='RUNNING')return 'Scanning… You can keep this page open. Results will appear below.';
+ if(op.status==='BLOCKED'){
+  const help={SOURCE_ROOT:'That folder does not exist. Check the path on the computer running Forge.',
+   SYMLINK_PATH:'Use the original folder path rather than a shortcut or symbolic link.',
+   LOCAL_FOLDER_EMPTY:'No supported files were found. Choose a folder containing Python source or code documents.',
+   CORPUS_COUNT:'This folder exceeds the 500-file limit. Choose a smaller subfolder.',
+   CORPUS_SEPARATE_OUTPUT:'Choose a source folder separate from the Forge workspace.',
+   CORPUS_BINDING_CHANGED_NEW_RUN_REQUIRED:'The folder changed since this run. Enter a new run name to keep the earlier evidence.',
+   OPERATION_RUNNING:'Another operation is running. Wait for it to finish before scanning.',
+   CORPUS_RUN_ID:'Use a run name of 1–80 letters, digits, underscores or hyphens.',
+   CORPUS_SCAN_SOURCE_PATH:'Enter the full path to the folder on the computer running Forge.'};
+  return help[op.reason]||'Scan stopped: '+op.reason+'. Check the folder and retry.';
+ }
+ const c=op.coverage||{},s=op.summary||{};
+ const counts=`${c.inspected_containers||0} of ${c.selected_containers||0} files inspected; ${s.definitions||0} definitions indexed.`;
+ if(op.result==='COMPLETED_FOR_SELECTED_CONTAINERS')return 'Scan complete. '+counts+' Search the selected run below.';
+ if(op.result==='COMPLETED_WITH_GAPS')return 'Scan finished with gaps. '+counts+' Review the coverage details; some source could not be analyzed.';
+ return 'Scan incomplete. '+counts+' Review the coverage details. Use the same folder and run name to resume unchanged input.';
+}
+
+function renderFolderScan(op){
+ const submit=$('folder-scan-submit');if(!submit)return;
+ submit.disabled=busy;$('corpus-demo').disabled=busy;
+ if(op.kind!=='folder')return;
+ const identity=JSON.stringify(op);
+ if(identity===lastCorpusOperation)return;
+ lastCorpusOperation=identity;
+ $('folder-scan-status').textContent=folderScanMessage(op);
+ $('folder-scan-coverage').hidden=!op.coverage;
+ $('folder-scan-details').textContent=op.coverage?JSON.stringify({result:op.result,coverage:op.coverage,summary:op.summary,gaps:op.gaps,gap_count:op.gap_count,gaps_shown:(op.gaps||[]).length},null,2):'';
+ if(op.status==='FINISHED')refreshCorpora(op.corpus);
+}
+
+if($('folder-scan-form')){
+ $('folder-scan-name').value='scan-'+new Date().toISOString().replace(/\D/g,'').slice(0,14);
+ $('folder-scan-form').onsubmit=async e=>{
+  e.preventDefault();$('folder-scan-submit').disabled=true;
+  $('folder-scan-coverage').hidden=true;
+  $('folder-scan-status').textContent='Starting scan…';
+  try{
+   await api('/api/corpus-run',{source_root:$('folder-scan-path').value.trim(),run_id:$('folder-scan-name').value.trim()});
+   await poll();
+  }catch(error){$('folder-scan-status').textContent=folderScanMessage({status:'BLOCKED',reason:error.message});}
+  finally{$('folder-scan-submit').disabled=busy;}
+ };
+}
 if($('corpus-form')){
  $('corpus-refresh').onclick=refreshCorpora;
  $('corpus-demo').onclick=async()=>{try{await api('/api/corpus-demo',{});notice('Inspecting the bundled mixed-file example with Hound. No collected function executes.');await poll();}catch(e){notice(e.message);}};
