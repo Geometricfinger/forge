@@ -6,12 +6,13 @@ proof that a callee executes. Adjacent transcript blocks/cells are never merged.
 from __future__ import annotations
 import ast
 import copy
+import sys
 from pathlib import PurePosixPath
 from .common import Blocked
 from .lexical import counts
 from . import direction, return_types
 
-VERSION = 'lexical-context-9-conversion-example-boundary'
+VERSION = 'lexical-context-10-deferred-annotations'
 MAX_CALLS = 128
 MAX_DECLARATIONS = 64
 MAX_BINDING_CANDIDATES = 8
@@ -37,7 +38,7 @@ def _declaration_inputs(node, annotations=True):
     """Expressions in the defining scope, never the new function/class body.
 
     Generic declarations may add annotation scopes; callers keep their effects
-    unresolved. Future annotations do not bind names in the defining scope.
+    unresolved. Deferred annotations do not bind names in the defining scope.
     """
     expressions = list(node.decorator_list)
     if isinstance(node, ast.ClassDef):
@@ -51,7 +52,7 @@ def _declaration_inputs(node, annotations=True):
         if node.returns is not None: expressions.append(node.returns)
     return expressions
 
-def _declaration_writes(nodes, postponed_annotations=False):
+def _declaration_writes(nodes, annotation_mode='eager'):
     """Name-write syntax omitted by own_nodes' nested-body boundary.
 
     Shadow guards retain these names even when detailed binding capture reaches
@@ -59,7 +60,7 @@ def _declaration_writes(nodes, postponed_annotations=False):
     """
     for node in own_nodes(nodes):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            stack = _declaration_inputs(node, not postponed_annotations)
+            stack = _declaration_inputs(node, annotation_mode == 'eager')
         elif isinstance(node, ast.Lambda):
             stack = [*node.args.defaults, *[x for x in node.args.kw_defaults if x is not None]]
         else: continue
@@ -74,7 +75,7 @@ def _declaration_writes(nodes, postponed_annotations=False):
             stack.extend(ast.iter_child_nodes(expression))
 
 def _scope_syntax(nodes, name, kind, line=1, parameters=(), type_parameters=(),
-                  postponed_annotations=False):
+                  annotation_mode='eager'):
     """Bounded binding/read syntax for one scope, never a runtime symbol table."""
     result = {'name': name, 'kind': kind, 'line': line, 'bindings': [], 'reads': [],
               'globals': [], 'nonlocals': [], 'truncated': False, 'bindings_truncated': False, 'omissions': [],
@@ -99,7 +100,7 @@ def _scope_syntax(nodes, name, kind, line=1, parameters=(), type_parameters=(),
             generic = bool(getattr(node, 'type_params', ()))
             if generic and 'GENERIC_DECLARATION_SCOPE_NOT_RESOLVED' not in result['omissions']:
                 result['omissions'].append('GENERIC_DECLARATION_SCOPE_NOT_RESOLVED')
-            for expression in reversed(_declaration_inputs(node, not postponed_annotations)):
+            for expression in reversed(_declaration_inputs(node, annotation_mode == 'eager')):
                 uncertain = generic and expression not in node.decorator_list
                 stack.append((expression, comprehension, uncertain_declaration or uncertain))
             continue
@@ -242,7 +243,7 @@ def _binding_context(scope, scopes):
             'runtime_resolution': 'NOT_ESTABLISHED', 'dependency_closure_complete': False,
             'evidence': 'NAME_LOAD_AND_BINDING_SYNTAX_NOT_RUNTIME_RESOLUTION'}
 
-def _declaration_context(node, scopes, postponed_annotations=False):
+def _declaration_context(node, scopes, annotation_mode='eager'):
     expressions = []; truncated = False; budget = MAX_CALLS; omissions = set()
     if any('MODULE_STRUCTURE_INCOMPLETE' in scope['omissions'] for scope in scopes):
         omissions.add('MODULE_STRUCTURE_INCOMPLETE')
@@ -252,8 +253,10 @@ def _declaration_context(node, scopes, postponed_annotations=False):
     def add(kind, expression, parameter=None):
         nonlocal truncated, budget
         if expression is None: return
-        if postponed_annotations and 'annotation' in kind:
-            omissions.add('POSTPONED_ANNOTATION_EXPRESSION_NOT_EVALUATED')
+        if annotation_mode != 'eager' and 'annotation' in kind:
+            omissions.add('DEFERRED_ANNOTATION_EXPRESSION_NOT_EVALUATED'
+                          if annotation_mode == 'deferred' else
+                          'POSTPONED_ANNOTATION_EXPRESSION_NOT_EVALUATED')
         if len(expressions) >= MAX_DECLARATIONS:
             truncated = True; return
         syntax = _scope_syntax([expression], '<declaration>', 'expression')
@@ -292,7 +295,7 @@ def _declaration_context(node, scopes, postponed_annotations=False):
             'runtime_resolution': 'NOT_ESTABLISHED', 'dependency_closure_complete': False,
             'evidence': 'DECLARATION_EXPRESSION_SYNTAX_NOT_EVALUATED'}
 
-def metadata(nodes, parameters=(), postponed_annotations=False):
+def metadata(nodes, parameters=(), annotation_mode='eager'):
     calls, imports, stores = [], [], set(parameters)
     attributes, comparisons = [], []
     for node in own_nodes(nodes):
@@ -337,7 +340,7 @@ def metadata(nodes, parameters=(), postponed_annotations=False):
             stores.add(node.id)
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             stores.add(node.name)
-    stores.update(_declaration_writes(nodes, postponed_annotations))
+    stores.update(_declaration_writes(nodes, annotation_mode))
     return {'calls': calls[:MAX_CALLS], 'imports': imports[:MAX_CALLS],
             'shadowed_roots': sorted(stores),
             'attribute_reads': attributes[:MAX_CALLS], 'comparisons': comparisons[:MAX_CALLS],
@@ -346,12 +349,17 @@ def metadata(nodes, parameters=(), postponed_annotations=False):
 
 def prepare_module(tree, complete=True):
     """Prepare one shared module scope from a complete declaration envelope."""
-    postponed_annotations = any(isinstance(node, ast.ImportFrom) and node.module == '__future__'
-                                and any(alias.name == 'annotations' for alias in node.names)
-                                for node in tree.body)
-    module = metadata(tree.body, postponed_annotations=postponed_annotations)
+    future_annotations = any(isinstance(node, ast.ImportFrom) and node.module == '__future__'
+                             and any(alias.name == 'annotations' for alias in node.names)
+                             for node in tree.body)
+    # Match the parser's language version. Both deferred forms preserve
+    # declaration syntax without immediate enclosing reads or writes.
+    annotation_mode = ('stringized' if future_annotations else
+                       'deferred' if sys.version_info >= (3, 14) else 'eager')
+    module = metadata(tree.body, annotation_mode=annotation_mode)
+    module['annotation_semantics'] = annotation_mode
     module['class_definitions'] = []
-    module_scope = _scope_syntax(tree.body, '<module>', 'module', postponed_annotations=postponed_annotations)
+    module_scope = _scope_syntax(tree.body, '<module>', 'module', annotation_mode=annotation_mode)
     if not complete:
         module_scope['bindings_truncated'] = module_scope['truncated'] = True
         module_scope['omissions'].append('MODULE_STRUCTURE_INCOMPLETE')
@@ -363,16 +371,16 @@ def prepare_module(tree, complete=True):
         name=(n.id if isinstance(n,ast.Name) and isinstance(n.ctx,(ast.Store,ast.Del)) else
               n.name if isinstance(n,(ast.ClassDef,ast.FunctionDef,ast.AsyncFunctionDef)) else None)
         if name:bindings[name]=bindings.get(name,0)+1
-    for name in _declaration_writes(tree.body, postponed_annotations):
+    for name in _declaration_writes(tree.body, annotation_mode):
         bindings[name]=bindings.get(name,0)+1
     module['top_level_binding_counts']=bindings
-    return module, module_scope, postponed_annotations
+    return module, module_scope, annotation_mode
 
 
 def describe(tree, module_context=None):
     # A partitioned module prepares this context once, then supplies each
     # complete original top-level unit. Nested scopes remain within that unit.
-    module, module_scope, postponed_annotations = module_context or prepare_module(tree)
+    module, module_scope, annotation_mode = module_context or prepare_module(tree)
     definitions = {}
     class Walker(ast.NodeVisitor):
         def __init__(self):
@@ -391,12 +399,12 @@ def describe(tree, module_context=None):
                       'bases_truncated': len(node.bases) > 8,
                       'decorated': bool(node.decorator_list), 'keywords_present': bool(node.keywords),
                       'top_level_unconditional':node in tree.body,
-                      'declaration_context': _declaration_context(node, self.scopes, postponed_annotations),
+                      'declaration_context': _declaration_context(node, self.scopes, annotation_mode),
                       'evidence': 'CLASS_DOCUMENTATION_NOT_BEHAVIOR_PROOF',
                       'runtime_resolution': 'NOT_ESTABLISHED'}
             scope = _scope_syntax(node.body, name, 'class', node.lineno,
                                   type_parameters=[p.name for p in getattr(node, 'type_params', ())],
-                                  postponed_annotations=postponed_annotations)
+                                  annotation_mode=annotation_mode)
             if module.get('structural_context_complete') is False:
                 scope['bindings_truncated'] = scope['truncated'] = True
                 scope['omissions'].append('MODULE_STRUCTURE_INCOMPLETE')
@@ -417,15 +425,15 @@ def describe(tree, module_context=None):
                     'CALL_OPERATION' if node.name == '__call__' else 'METHOD') if owner else 'FUNCTION'
             body=[x for x in node.body if not (isinstance(x,ast.Expr) and isinstance(x.value,ast.Constant) and isinstance(x.value.value,str))]
             stub=not body or all(isinstance(x,ast.Pass) or (isinstance(x,ast.Expr) and isinstance(x.value,ast.Constant) and x.value.value is Ellipsis) or (isinstance(x,ast.Raise) and ((isinstance(x.exc,ast.Name) and x.exc.id=='NotImplementedError') or (isinstance(x.exc,ast.Call) and dotted(x.exc.func)=='NotImplementedError'))) for x in body)
-            m = metadata(node.body, params, postponed_annotations)
+            m = metadata(node.body, params, annotation_mode)
             scope = _scope_syntax(node.body, name, 'function', node.lineno, params,
-                                  [p.name for p in getattr(node, 'type_params', ())], postponed_annotations)
+                                  [p.name for p in getattr(node, 'type_params', ())], annotation_mode)
             if module.get('structural_context_complete') is False:
                 scope['bindings_truncated'] = scope['truncated'] = True
                 scope['omissions'].append('MODULE_STRUCTURE_INCOMPLETE')
             m['implementation_kind']='DECLARATION_OR_STUB' if stub else 'BODY_PRESENT_NOT_VERIFIED'
             m.update({'enclosing_functions': list(self.functions),
-                      'declaration_context': _declaration_context(node, self.scopes, postponed_annotations),
+                      'declaration_context': _declaration_context(node, self.scopes, annotation_mode),
                       'binding_context': _binding_context(scope, [*self.scopes, scope]),
                       'enclosing_class': self.classes[-1]['name'] if self.classes else None,
                       # The class body context remains on its module record;

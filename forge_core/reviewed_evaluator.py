@@ -201,8 +201,9 @@ def _recorded_source_roots(home):
         if entry.is_symlink() or not entry.is_dir() or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', entry.name):
             _fail('CORPUS_BINDING')
         binding = _load(entry / 'binding.json')
-        _fields(binding, {'schema', 'code', 'manifest_sha256', 'source_root', 'profile_sha256'})
-        if type(binding['schema']) is not int or binding['schema'] != corpus.SCHEMA or not _same(binding['code'], current):
+        _fields(binding, {'schema', 'code', 'manifest_sha256', 'source_root', 'profile_sha256', 'parser'})
+        if (type(binding['schema']) is not int or binding['schema'] != corpus.SCHEMA or
+                not _same(binding['code'], current) or not _same(binding['parser'], corpus.parser_binding())):
             _fail('CORPUS_BINDING')
         _digest(binding['manifest_sha256']); _digest(binding['profile_sha256'])
         _recorded_absolute(binding['source_root'])

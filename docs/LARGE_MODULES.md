@@ -157,8 +157,19 @@ closure candidates and ambiguous/rebound names remain distinct. These are static
 leads: runtime dispatch and complete dependency closure are not established.
 Assignment expressions in defaults, decorators and class headers contribute
 binding leads to their defining scope without treating nested bodies as part of
-that scope. Postponed annotations do not contribute binding effects; generic
-declaration and comprehension effects retain explicit uncertainty.
+that scope. Function annotations follow the running Python parser: eager through
+3.13, deferred from 3.14, or stringized with `from __future__ import annotations`.
+Deferred and stringized annotations retain declaration-syntax leads with an
+explicit omission; they do not contribute immediate enclosing reads or writes.
+Module metadata records `annotation_semantics`. Generic declaration and
+comprehension effects retain explicit uncertainty. AST acceptance does not prove
+that the source compiles or runs; for example, Python 3.14 rejects assignment
+expressions directly inside annotations at compilation. See the
+[Python annotation-scope rules](https://docs.python.org/3.14/reference/executionmodel.html#annotation-scopes).
+
+Saved corpus bindings include the Python implementation and major/minor version.
+Changing that parser requires a new run ID, so an older cached scan cannot mask
+different language semantics. Rebuild the manifest when the source changes.
 
 Call candidates and imported API leads use the same captured lexical name
 bindings as the surrounding context. Globals, nonlocals, enclosing parameters,

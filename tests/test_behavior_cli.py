@@ -188,14 +188,16 @@ class BehaviorCLI(unittest.TestCase):
     def test_changed_corpus_binding_blocks_outputs_without_further_writes(self):
         path = self.workbench.home / 'corpora' / 'behavior-cli' / 'binding.json'
         saved = path.read_bytes()
-        binding = loads(saved)
-        binding['manifest_sha256'] = '0' * 64
-        path.write_bytes(canonical(binding))
         try:
-            for kind in ('plan', 'review', 'behavior', 'template'):
-                with self.subTest(command=kind):
-                    self.assert_refused_unchanged(self.args(kind), self.outputs / (kind + '.json'),
-                                                 reason='BEHAVIOR_CORPUS_BINDING')
+            for field, value in [('manifest_sha256', '0' * 64),
+                                 ('parser', {'implementation': 'cpython', 'python_version': [3, 0]})]:
+                binding = loads(saved)
+                binding[field] = value
+                path.write_bytes(canonical(binding))
+                for kind in ('plan', 'review', 'behavior', 'template'):
+                    with self.subTest(command=kind, field=field):
+                        self.assert_refused_unchanged(self.args(kind), self.outputs / (kind + '.json'),
+                                                     reason='BEHAVIOR_CORPUS_BINDING')
         finally:
             path.write_bytes(saved)
 
